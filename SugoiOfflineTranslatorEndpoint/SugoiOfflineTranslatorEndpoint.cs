@@ -42,7 +42,8 @@ namespace SugoiOfflineTranslator
         public readonly string[] serverExecPaths =
         { "backendServer\\Program-Backend\\Sugoi-Translator-Offline\\offlineTranslation",
           "backendServer\\Program-Backend\\Sugoi-Japanese-Translator\\offlineTranslation",
-          "backendServer\\Modules\\Translation-API-Server\\Offline\\Sugoi_Model"
+          "backendServer\\Modules\\Translation-API-Server\\Offline\\Sugoi_Model",
+          "backendServer\\Modules\\Translation-API-Server\\Offline_Japan\\Sugoi_Model"
         };
 
         public readonly string[] ct2Paths =
