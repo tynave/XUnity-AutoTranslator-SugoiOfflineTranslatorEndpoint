@@ -1,19 +1,20 @@
-﻿using System;
-using System.Linq;
+﻿using SugoiOfflineTranslator.SimpleJSON;
+using System;
 using System.Collections;
-using System.Text;
+using System.Collections.Generic;
 using System.Diagnostics;
+using System.IO;
+using System.Linq;
+using System.Net;
+using System.Net.NetworkInformation;
+using System.Reflection;
+using System.Text;
+using System.Windows.Forms;
+using XUnity.AutoTranslator.Plugin.Core;
 using XUnity.AutoTranslator.Plugin.Core.Endpoints;
 using XUnity.AutoTranslator.Plugin.Core.Endpoints.Http;
 using XUnity.AutoTranslator.Plugin.Core.Web;
-using System.Reflection;
-using System.IO;
-using System.Net;
-using System.Windows.Forms;
-using XUnity.AutoTranslator.Plugin.Core;
 using XUnity.Common.Logging;
-using SugoiOfflineTranslator.SimpleJSON;
-using System.Collections.Generic;
 
 namespace SugoiOfflineTranslator
 {
@@ -65,7 +66,6 @@ namespace SugoiOfflineTranslator
         private bool EnableCTranslate2 { get; set; }
         private string PythonExePath { get; set; }
         private bool HideServerWindow { get; set; }
-
         public override void Initialize(IInitializationContext context)
         {
             if (context.SourceLanguage != "ja") throw new Exception("Only ja is supported as source language");
@@ -93,12 +93,15 @@ namespace SugoiOfflineTranslator
                 context.DisableSpamChecks();
             }
 
+            EnsureSingleServerInstance();
+
             if (!string.IsNullOrEmpty(this.SugoiInstallPath))
             {
                 this.SetupServer(context);
+
             } else
             {
-                XuaLogger.AutoTranslator.Info($"Sugoi install path not configured. Either configure a path or start sugoi externally.");
+                XuaLogger.AutoTranslator.Info($"[Sugoi Offline Translator Plugin] Sugoi install path not configured. Either configure a path or start sugoi externally.");
                 this.UseExternalServer = true;
                 this.ServerPort = "14366";
                 this.maxTranslationsPerRequest = 1;
@@ -120,7 +123,7 @@ namespace SugoiOfflineTranslator
 
                 MessageBox.Show($"Failed to start Sugoi Offline Translator Server!\n\nUnable to find {description}!",
                     "Error", MessageBoxButtons.OK, MessageBoxIcon.Error);
-                throw new Exception($"[Sugoi Offline Translator]] Unable to find {description}!");
+                throw new Exception($"[Sugoi Offline Translator Plugin] Unable to find {description}!");
             }
         }
         private void SetupServer(IInitializationContext context)
@@ -129,6 +132,7 @@ namespace SugoiOfflineTranslator
 
             if (configuredEndpoint == this.Id)
             {
+                XuaLogger.AutoTranslator.Info("[Sugoi Offline Translator Plugin] Setting up Sugoi Offline Translator server...");
 
                 this.PythonExePath = GetValidPath(this.pythonExePaths, this.SugoiInstallPath, "Python power-source");
 
@@ -141,7 +145,7 @@ namespace SugoiOfflineTranslator
 
                 if (Directory.Exists(fairseqModelPath))
                 {
-                    XuaLogger.AutoTranslator.Info($"[Sugoi Offline Translator] Fairseq Model Info\n\t" +
+                    XuaLogger.AutoTranslator.Info($"[Sugoi Offline Translator Plugin] Fairseq Model Info\n\t" +
                         $"Path: {fairseqModelPath}\n\t" +
                         $"Model File Found: {File.Exists(fairseqModelFile)}\n\t" +
                         $"SPM File Found: {File.Exists(fairseqSPMFile)}");
@@ -155,7 +159,7 @@ namespace SugoiOfflineTranslator
 
                 if (Directory.Exists(Ct2ModelPath))
                 {
-                    XuaLogger.AutoTranslator.Info($"[Sugoi Offline Translator] Ctranslate2 Model Info\n\t" +
+                    XuaLogger.AutoTranslator.Info($"[Sugoi Offline Translator Plugin] Ctranslate2 Model Info\n\t" +
                         $"Path: {Ct2ModelPath}\n\t" +
                         $"Source SPM File Found: {File.Exists(ct2SPMSource)}\n\t" +
                         $"Target SPM File Found: {File.Exists(ct2SPMTarget)}");
@@ -166,7 +170,7 @@ namespace SugoiOfflineTranslator
                 {
                     MessageBox.Show("Failed to start Sugoi Offline Translator Server!\n\nUnable to find any translation models!" +
                         "\n\nCheck your Sugoi Toolkit Installation!", "Error", MessageBoxButtons.OK, MessageBoxIcon.Error);
-                    throw new Exception("[Sugoi Offline Translator] Unable to find any model files!");
+                    throw new Exception("[Sugoi Offline Translator Plugin] Unable to find any model files!");
                 }
 
                 // Fairseq failover
@@ -176,7 +180,7 @@ namespace SugoiOfflineTranslator
                     "\n\nFalling back to the Fairseq model!", "Warning", MessageBoxButtons.OK, MessageBoxIcon.Warning);
                     context.SetSetting("SugoiOfflineTranslator", "EnableCTranslate2", false);
                     this.EnableCTranslate2 = false;
-                    XuaLogger.AutoTranslator.Warn("[Sugoi Offline Translator] CTranslate2 model not found or incomplete! Falling back to Fairseq!");
+                    XuaLogger.AutoTranslator.Warn("[Sugoi Offline Translator Plugin] CTranslate2 model not found or incomplete! Falling back to Fairseq!");
                 }
 
                 // CT2 failover
@@ -186,7 +190,7 @@ namespace SugoiOfflineTranslator
                      "\n\nEnabling Ctranslate2 model!", "Warning", MessageBoxButtons.OK, MessageBoxIcon.Warning);
                      context.SetSetting("SugoiOfflineTranslator", "EnableCTranslate2", true);
                      this.EnableCTranslate2 = true;
-                     XuaLogger.AutoTranslator.Warn("[Sugoi Offline Translator] Fairseq model not found! Enabling CT2!");
+                    XuaLogger.AutoTranslator.Warn("[Sugoi Offline Translator Plugin] Fairseq model not found! Enabling CT2!");
                 }
 
                 if (string.IsNullOrEmpty(this.ServerScriptPath))
@@ -210,6 +214,91 @@ namespace SugoiOfflineTranslator
                 this.process = null;
             }
         }
+        
+        // Check for running server
+        private bool IsProcessRunning(int pid)
+        {
+            try
+            {
+                XuaLogger.AutoTranslator.Info($"[Sugoi Offline Translator Plugin] Checking for orphaned server process (PID: {pid})");
+                var proc = Process.GetProcessById(pid);
+                return !proc.HasExited;
+            }
+            catch
+            {
+                return false;
+            }
+        }
+
+        // Kill running server process
+        private void KillProcess(int pid)
+        {
+            try
+            {
+                var proc = Process.GetProcessById(pid);
+
+                if (proc.HasExited)
+                {
+                    XuaLogger.AutoTranslator.Info($"[Sugoi Offline Translator Plugin] Process already exited.");
+                    return;
+                }
+
+                // Try closing normall
+                bool closedGracefully = proc.CloseMainWindow();
+
+                if (closedGracefully)
+                {
+                    XuaLogger.AutoTranslator.Info($"[Sugoi Offline Translator Plugin] Sent close signal to process...");
+
+                    if (proc.WaitForExit(5000))
+                    {
+                        XuaLogger.AutoTranslator.Info($"[Sugoi Offline Translator Plugin] Process exited gracefully.");
+                        return;
+                    }
+                }
+                else
+                {
+                    XuaLogger.AutoTranslator.Warn($"[Sugoi Offline Translator Plugin] Process has no main window or refused close");
+                }
+
+                // Forced kill
+                XuaLogger.AutoTranslator.Warn($"[Sugoi Offline Translator Plugin] Force killing process..");
+
+                proc.Kill();
+
+                if (proc.WaitForExit(3000))
+                {
+                    XuaLogger.AutoTranslator.Info($"[Sugoi Offline Translator Plugin] Process killed successfully.");
+                }
+                else
+                {
+                    XuaLogger.AutoTranslator.Error($"[Sugoi Offline Translator Plugin] Failed to kill process!");
+                }
+            }
+            catch (Exception ex)
+            {
+                XuaLogger.AutoTranslator.Error($"[Sugoi Offline Translator Plugin] Error while killing process (PID: {pid}): {ex}");
+            }
+        }
+
+        private void EnsureSingleServerInstance()
+        {
+            if (File.Exists("SugoiServer.pid"))
+            {
+                int pid = int.Parse(File.ReadAllText("SugoiServer.pid"));
+
+                if (IsProcessRunning(pid))
+                {
+                    XuaLogger.AutoTranslator.Info($"[Sugoi Offline Translator Plugin] Stopping existing Sugoi server..");
+
+                    KillProcess(pid);
+                }
+                else
+                {
+                    XuaLogger.AutoTranslator.Info($"[Sugoi Offline Translator Plugin] Process not running anymore.");
+                }
+            }
+        }
 
         private void StartProcess()
         {
@@ -219,7 +308,7 @@ namespace SugoiOfflineTranslator
                 string ctranslate = this.EnableCTranslate2 ? "--ctranslate2" : "";
                 string ct2_model_path = this.EnableCTranslate2 ? $"--ctranslate2-data-dir \"{this.Ct2ModelPath}\"" : "";
 
-                XuaLogger.AutoTranslator.Info($"Running Sugoi Offline Translation server:\n\t" +
+                XuaLogger.AutoTranslator.Info($"[Sugoi Offline Translator Plugin] Running Sugoi Offline Translation server:\n\t" +
                     $"ExecPath: {this.ServerExecPath}\n\t" +
                     $"PythonPath: {this.PythonExePath}\n\t" +
                     $"ScriptPath: {this.ServerScriptPath}\n\t" +
@@ -246,6 +335,8 @@ namespace SugoiOfflineTranslator
                 this.process.BeginErrorReadLine();
                 this.process.BeginOutputReadLine();
                 this.isStarted = true;
+
+                File.WriteAllText("SugoiServer.pid", this.process.Id.ToString());
             }
         }
 
@@ -291,12 +382,12 @@ namespace SugoiOfflineTranslator
                 this.isStarted = false;
                 this.isReady = false;
 
-                XuaLogger.AutoTranslator.Warn($"Translator server process exited unexpectedly [status {process.ExitCode}]");
+                XuaLogger.AutoTranslator.Warn($"[Sugoi Offline Translator Plugin] Translator server process exited unexpectedly [status {process.ExitCode}]");
             }
 
             if (!this.isStarted && !this.isDisposing)
             {
-                XuaLogger.AutoTranslator.Warn($"Translator server process not running. Starting...");
+                XuaLogger.AutoTranslator.Warn($"[Sugoi Offline Translator Plugin] Translator server process not running. Starting...");
                 this.StartProcess();
             }
 
@@ -350,7 +441,7 @@ namespace SugoiOfflineTranslator
                 }
                 else
                 {
-                    context.Fail($"Unexpected return from server: {data}");
+                    context.Fail($"[Sugoi Offline Translator Plugin] Unexpected return from server: {data}");
                 }
             }
         }
