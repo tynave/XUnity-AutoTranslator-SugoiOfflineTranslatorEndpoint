@@ -83,4 +83,4 @@ Once the game is running you can press `Alt`+`0` to bring up the XUAT panel to c
 
 `DisableSpamChecks`: Disables the general spam checks associated with online translators (since this is an offline backend, we don't necessarily need it). If your pc cannot handle too many translations requests, you can disable this, but the default should be fine for most setups.
 
-`HideServerWindow`: (1.6.0 and up) Hides the empty python server window instead of minimizing. Warning: this makes you lose control over the server process, so in case of a game crash, the server might keep running unnoticed, kepp this in mind and kill the server process manually in this case.
+`HideServerWindow`: (1.6.0 and up) Hides the empty python server window instead of minimizing. (PS.: Since 1.6.3 there is a handler for orphaned server instances, so this should be even safer to use as there shouldn't be any non-visible servers lingering around anymore in case of an abrupt game exit.)
