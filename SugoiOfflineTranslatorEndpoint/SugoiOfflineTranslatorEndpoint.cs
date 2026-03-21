@@ -214,15 +214,26 @@ namespace SugoiOfflineTranslator
                 this.process = null;
             }
         }
-        
+
         // Check for running server
         private bool IsProcessRunning(int pid)
         {
             try
             {
-                XuaLogger.AutoTranslator.Info($"[Sugoi Offline Translator Plugin] Checking for orphaned server process (PID: {pid})");
+                XuaLogger.AutoTranslator.Info($"[Sugoi] Checking for orphaned server process (PID: {pid})");
+
                 var proc = Process.GetProcessById(pid);
-                return !proc.HasExited;
+
+                if (proc.HasExited)
+                    return false;
+
+                if (!proc.ProcessName.ToLower().Contains("python"))
+                {
+                    XuaLogger.AutoTranslator.Warn($"[Sugoi] Process is not a Sugoi server (PID: {pid}, Name: {proc.ProcessName})");
+                    return false;
+                }
+
+                return true;
             }
             catch
             {
@@ -243,7 +254,7 @@ namespace SugoiOfflineTranslator
                     return;
                 }
 
-                // Try closing normall
+                // Try closing normally
                 bool closedGracefully = proc.CloseMainWindow();
 
                 if (closedGracefully)
